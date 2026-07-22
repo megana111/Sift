@@ -1,0 +1,617 @@
+import SwiftUI
+import SwiftData
+
+struct ReviewView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(SettingsStore.self) private var settings
+    @Environment(AppRouter.self) private var router
+
+    @Bindable var draft: DraftItem
+    @Query(sort: \SiftCollection.name, order: .forward) private var collections: [SiftCollection]
+    @Query(sort: \DraftItem.createdAt, order: .forward) private var allDrafts: [DraftItem]
+
+    @State private var dateConfirmed = false
+    @State private var linkConfirmed = false
+    @State private var selectedCollections: Set<String> = []
+    @State private var customCollectionName = ""
+    @State private var editedDueDate: Date = .now
+    @State private var hasDueDate = false
+    @State private var officialURLText = ""
+    @State private var remindSevenDays = true
+    @State private var remindOneDay = true
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var showFullImage = false
+
+    private var siblingDrafts: [DraftItem] {
+        allDrafts.filter { $0.sourceItemID == draft.sourceItemID && $0.isPendingReview }
+    }
+
+    private var progressLabel: String? {
+        guard siblingDrafts.count > 1,
+              let index = siblingDrafts.firstIndex(where: { $0.id == draft.id }) else { return nil }
+        return "Item \(index + 1) of \(siblingDrafts.count)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                if let progressLabel {
+                    Text(progressLabel)
+                        .font(Theme.Typography.headline)
+                        .accessibilityLabel(progressLabel)
+                }
+
+                if let errorMessage {
+                    ErrorBanner(message: errorMessage, dismiss: { self.errorMessage = nil })
+                }
+
+                sourceSection
+                basicsSection
+                datesSection
+                detailsSection
+                linksSection
+                collectionsSection
+                remindersSection
+                evidenceSection
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.md)
+        }
+        .background(Theme.Colors.groupedBackground.ignoresSafeArea())
+        .navigationTitle("Review")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Dismiss") {
+                    dismissDraft()
+                }
+                .disabled(isSaving)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Menu("Save") {
+                    Button("Approve and save") {
+                        Task { await approve(advance: false) }
+                    }
+                    Button("Save and review next") {
+                        Task { await approve(advance: true) }
+                    }
+                    .disabled(siblingDrafts.count < 2)
+                    Button("Delete source", role: .destructive) {
+                        Task { await deleteSource() }
+                    }
+                }
+                .disabled(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Save options")
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Button("Approve") {
+                    Task { await approve(advance: false) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Approve and save")
+
+                Button("Save & next") {
+                    Task { await approve(advance: true) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isSaving || siblingDrafts.count < 2)
+                .accessibilityLabel("Save and review next")
+            }
+            .padding()
+            .background(.bar)
+        }
+        .sheet(isPresented: $showFullImage) {
+            NavigationStack {
+                SourceImageViewer(source: draft.sourceItem)
+            }
+        }
+        .onAppear {
+            hydrateFromDraft()
+        }
+    }
+
+    private var sourceSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Source")
+                .font(Theme.Typography.headline)
+
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                Button {
+                    showFullImage = true
+                } label: {
+                    SourceThumbnailView(source: draft.sourceItem, size: 72)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View source image")
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(draft.sourceItem?.sourceType.displayName ?? "Unknown source")
+                        .font(Theme.Typography.callout.weight(.medium))
+                    if let app = draft.sourceItem?.sourceApplication, !app.isEmpty {
+                        Text(app)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ConfidenceBadge(confidence: draft.confidence)
+                    if draft.sourceItem?.isPossibleDuplicate == true {
+                        Text("Possible duplicate")
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.warning)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var basicsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Item")
+                .font(Theme.Typography.headline)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                TextField("Title", text: $draft.title, axis: .vertical)
+                    .font(Theme.Typography.headline)
+                    .lineLimit(1...4)
+
+                TextField("Summary", text: Binding(
+                    get: { draft.summaryText ?? "" },
+                    set: { draft.summaryText = $0.isEmpty ? nil : $0 }
+                ), axis: .vertical)
+                .font(Theme.Typography.callout)
+                .lineLimit(2...6)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        ForEach(ItemCategory.allCases) { category in
+                            Button {
+                                draft.category = category
+                            } label: {
+                                CategoryChip(category: category, isSelected: draft.category == category)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Picker("Priority", selection: Binding(
+                    get: { draft.priority },
+                    set: { draft.priority = $0 }
+                )) {
+                    ForEach(Priority.allCases) { priority in
+                        Text(priority.displayName).tag(priority)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Status", selection: Binding(
+                    get: { draft.proposedStatus },
+                    set: { draft.proposedStatus = $0 }
+                )) {
+                    ForEach([TaskStatus.todo, .inProgress, .waiting, .scheduled, .inbox]) { status in
+                        Text(status.displayName).tag(status)
+                    }
+                }
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var datesSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Dates")
+                .font(Theme.Typography.headline)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Toggle("Has due date", isOn: $hasDueDate)
+                    .onChange(of: hasDueDate) { _, enabled in
+                        if enabled {
+                            if draft.dueDate == nil {
+                                draft.dueDate = editedDueDate
+                            }
+                        } else {
+                            draft.dueDate = nil
+                            dateConfirmed = false
+                        }
+                    }
+
+                if hasDueDate {
+                    DatePicker(
+                        "Due date",
+                        selection: $editedDueDate,
+                        displayedComponents: [.date]
+                    )
+                    .onChange(of: editedDueDate) { _, newValue in
+                        draft.dueDate = newValue
+                        dateConfirmed = false
+                    }
+
+                    if let dueText = draft.dueDateText, !dueText.isEmpty {
+                        Text("Detected: \(dueText)")
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let dateConfidence = draft.dateConfidence {
+                        ConfidenceBadge(confidence: dateConfidence, label: "Date confidence")
+                    }
+
+                    Toggle("Confirm due date", isOn: $dateConfirmed)
+                        .tint(Theme.Colors.accent)
+                }
+
+                if draft.category == .event {
+                    DatePicker(
+                        "Starts",
+                        selection: Binding(
+                            get: { draft.eventStartDate ?? .now },
+                            set: { draft.eventStartDate = $0 }
+                        ),
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    DatePicker(
+                        "Ends",
+                        selection: Binding(
+                            get: { draft.eventEndDate ?? (draft.eventStartDate ?? .now).adding(days: 0) },
+                            set: { draft.eventEndDate = $0 }
+                        ),
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                }
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var detailsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Details")
+                .font(Theme.Typography.headline)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                labeledField("Organization", text: Binding(
+                    get: { draft.organizationName ?? "" },
+                    set: { draft.organizationName = $0.isEmpty ? nil : $0 }
+                ))
+                labeledField("Location", text: Binding(
+                    get: { draft.locationName ?? "" },
+                    set: { draft.locationName = $0.isEmpty ? nil : $0 }
+                ))
+                labeledField("Address", text: Binding(
+                    get: { draft.address ?? "" },
+                    set: { draft.address = $0.isEmpty ? nil : $0 }
+                ))
+                labeledField("Cost", text: Binding(
+                    get: { draft.costText ?? "" },
+                    set: { draft.costText = $0.isEmpty ? nil : $0 }
+                ))
+                labeledField("Eligibility", text: Binding(
+                    get: { draft.eligibilityText ?? "" },
+                    set: { draft.eligibilityText = $0.isEmpty ? nil : $0 }
+                ))
+                labeledField("Effort", text: Binding(
+                    get: { draft.estimatedEffortText ?? "" },
+                    set: { draft.estimatedEffortText = $0.isEmpty ? nil : $0 }
+                ))
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var linksSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Links")
+                .font(Theme.Typography.headline)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                labeledField("Official URL", text: $officialURLText)
+                    .onChange(of: officialURLText) { _, newValue in
+                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        draft.officialURLString = trimmed.isEmpty ? nil : trimmed
+                        if !trimmed.isEmpty {
+                            draft.officialURLProvenance = draft.officialURLProvenance ?? .userEntered
+                        }
+                        linkConfirmed = false
+                    }
+
+                if let provenance = draft.officialURLProvenance {
+                    Text("Provenance: \(provenance.displayName)")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let original = draft.originalSourceURLString, !original.isEmpty {
+                    Link(destination: URL(string: original) ?? URL(string: "https://")!) {
+                        Label("Original source", systemImage: "link")
+                            .font(Theme.Typography.callout)
+                    }
+                    .disabled(URL(string: original) == nil)
+                }
+
+                if let query = draft.searchQuery, !query.isEmpty {
+                    Text("Suggested search: \(query)")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if draft.officialURLString != nil || draft.requiresLinkConfirmation {
+                    Toggle("Confirm official link", isOn: $linkConfirmed)
+                }
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var collectionsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Collections")
+                .font(Theme.Typography.headline)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                let suggested = draft.suggestedCollectionNames
+                if !suggested.isEmpty {
+                    Text("Suggested")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                    FlowCollectionChips(
+                        names: suggested,
+                        selected: $selectedCollections
+                    )
+                }
+
+                if !collections.isEmpty {
+                    Text("Existing")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                    FlowCollectionChips(
+                        names: collections.map(\.name),
+                        selected: $selectedCollections
+                    )
+                }
+
+                HStack {
+                    TextField("New collection", text: $customCollectionName)
+                    Button("Add") {
+                        let name = customCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !name.isEmpty else { return }
+                        selectedCollections.insert(name)
+                        customCollectionName = ""
+                    }
+                    .disabled(customCollectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private var evidenceSection: some View {
+        Group {
+            if (draft.reasoningSummary?.isEmpty == false) || (draft.evidenceText?.isEmpty == false) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text("Why this was suggested")
+                        .font(Theme.Typography.headline)
+
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        if let reasoning = draft.reasoningSummary, !reasoning.isEmpty {
+                            Text(reasoning)
+                                .font(Theme.Typography.callout)
+                        }
+                        if let evidence = draft.evidenceText, !evidence.isEmpty {
+                            Text(evidence)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .siftCardStyle()
+                }
+            }
+        }
+    }
+
+    private var remindersSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Reminders")
+                .font(Theme.Typography.headline)
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Toggle("7 days before", isOn: $remindSevenDays)
+                Toggle("1 day before", isOn: $remindOneDay)
+                Text("Scheduled only after the due date is confirmed.")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .siftCardStyle()
+        }
+    }
+
+    private func labeledField(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+            TextField(title, text: text)
+                .font(Theme.Typography.body)
+        }
+    }
+
+    private func hydrateFromDraft() {
+        hasDueDate = draft.dueDate != nil
+        editedDueDate = draft.dueDate ?? .now
+        dateConfirmed = !draft.requiresDateConfirmation && draft.dueDate != nil
+        officialURLText = draft.officialURLString ?? ""
+        linkConfirmed = !draft.requiresLinkConfirmation && draft.officialURLString != nil
+        selectedCollections = Set(draft.suggestedCollectionNames)
+        remindSevenDays = settings.defaultReminderDays.contains(7)
+        remindOneDay = settings.defaultReminderDays.contains(1)
+    }
+
+    private func approve(advance: Bool) async {
+        isSaving = true
+        defer { isSaving = false }
+
+        if hasDueDate {
+            draft.dueDate = editedDueDate
+        } else {
+            draft.dueDate = nil
+        }
+
+        var days: [Int] = []
+        if remindSevenDays { days.append(7) }
+        if remindOneDay { days.append(1) }
+
+        let service = ApprovalService(
+            notificationService: environment.notificationService,
+            settings: settings
+        )
+
+        do {
+            let task = try await service.approve(
+                draft: draft,
+                dateConfirmed: dateConfirmed && hasDueDate,
+                linkConfirmed: linkConfirmed,
+                selectedCollectionNames: Array(selectedCollections),
+                remindDays: days,
+                modelContext: modelContext
+            )
+            if advance {
+                let next = siblingDrafts.first { $0.id != draft.id }
+                if next == nil {
+                    router.openTasks(taskID: task.id)
+                }
+                dismiss()
+            } else {
+                router.openTasks(taskID: task.id)
+                dismiss()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func dismissDraft() {
+        let service = ApprovalService(
+            notificationService: environment.notificationService,
+            settings: settings
+        )
+        do {
+            try service.dismiss(draft: draft, modelContext: modelContext)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteSource() async {
+        guard let source = draft.sourceItem else { return }
+        let service = ApprovalService(
+            notificationService: environment.notificationService,
+            settings: settings
+        )
+        do {
+            try await service.deleteSource(source, modelContext: modelContext, mediaStore: environment.mediaStore)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct FlowCollectionChips: View {
+    let names: [String]
+    @Binding var selected: Set<String>
+
+    var body: some View {
+        FlexibleChipWrap(names: Array(Set(names)).sorted()) { name in
+            let isOn = selected.contains(name)
+            Button {
+                if isOn {
+                    selected.remove(name)
+                } else {
+                    selected.insert(name)
+                }
+            } label: {
+                Text(name)
+                    .font(Theme.Typography.caption.weight(.medium))
+                    .foregroundStyle(isOn ? Color.white : .primary)
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(isOn ? Theme.Colors.accent : Theme.Colors.secondaryFill, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
+    }
+}
+
+/// Simple wrapping layout for collection chips without external dependencies.
+private struct FlexibleChipWrap<Content: View>: View {
+    let names: [String]
+    @ViewBuilder var content: (String) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(row, id: \.self) { name in
+                        content(name)
+                    }
+                }
+            }
+        }
+    }
+
+    private var rows: [[String]] {
+        var result: [[String]] = []
+        var current: [String] = []
+        for name in names {
+            current.append(name)
+            if current.count >= 3 {
+                result.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty {
+            result.append(current)
+        }
+        return result
+    }
+}
+
+private struct SourceImageViewer: View {
+    let source: SourceItem?
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding()
+            } else {
+                ProgressView("Loading…")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Colors.groupedBackground.ignoresSafeArea())
+        .navigationTitle("Source")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .task {
+            image = await environment.fullImage(for: source)
+        }
+    }
+}

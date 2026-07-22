@@ -1,0 +1,36 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# CocoaPods
+Pods/
+
+# Secrets — never commit API keys
+.env
+.env.*
+*.pem
+Secrets.xcconfig
+**/APIKeys.swift
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Cursor / IDE
+.idea/
+*.swp
+*~
