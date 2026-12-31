@@ -223,7 +223,7 @@ private struct InboxDraftCard: View {
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if draft.requiresDateConfirmation || draft.requiresLinkConfirmation {
+                    if draft.requiresDateConfirmation || draft.hasLinkToConfirm {
                         Text(confirmationText)
                             .font(Theme.Typography.caption)
                             .foregroundStyle(Theme.Colors.warning)
@@ -262,13 +262,13 @@ private struct InboxDraftCard: View {
     private var badges: some View {
         CategoryChip(category: draft.category)
         PriorityBadge(priority: draft.priority)
-        ConfidenceBadge(confidence: draft.confidence)
+        if !draft.isFromOCROnly { ConfidenceBadge(confidence: draft.confidence) }
     }
 
     private var confirmationText: String {
         var parts: [String] = []
         if draft.requiresDateConfirmation { parts.append("Confirm date") }
-        if draft.requiresLinkConfirmation { parts.append("Confirm link") }
+        if draft.hasLinkToConfirm { parts.append("Confirm link") }
         return parts.joined(separator: " · ")
     }
 }

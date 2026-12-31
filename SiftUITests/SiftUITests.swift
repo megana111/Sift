@@ -51,7 +51,19 @@ final class SiftUITests: XCTestCase {
         XCTAssertFalse(field(showing: newer, in: app).exists)
         XCTAssertTrue(app.navigationBars["Review"].exists)
 
-        app.navigationBars["Review"].buttons["Dismiss"].tap()
+        XCTAssertTrue(app.buttons["Category Task"].isHittable, "Current category should be visible")
+
+        // Empty fields stay out of the way until asked for.
+        XCTAssertFalse(app.textFields["Eligibility"].exists)
+        let more = app.buttons["More details"]
+        let bottomBar = app.buttons["Approve and save"].frame
+        for _ in 0..<4 where !more.exists || more.frame.maxY > bottomBar.minY { app.swipeUp() }
+        more.tap()
+        XCTAssertTrue(app.textFields["Eligibility"].waitForExistence(timeout: 5), "More details should expand")
+        XCTAssertTrue(app.navigationBars["Review"].exists, "Should still be reviewing")
+
+        app.navigationBars["Review"].buttons["More actions"].tap()
+        app.buttons["Dismiss draft"].tap()
         XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 5), "Closing should return to Inbox")
         XCTAssertFalse(app.staticTexts[newer].exists, "Saved draft should have left Inbox")
     }

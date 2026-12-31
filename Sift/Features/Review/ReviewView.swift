@@ -27,6 +27,34 @@ struct ReviewView: View {
     @State private var errorMessage: String?
     @State private var showFullImage = false
     @State private var confirmDelete = false
+    @State private var showMoreDetails = false
+    /// Decided when the draft loads, so a field never jumps between sections while it is being edited.
+    @State private var filledDetails: Set<DetailField> = []
+    @State private var showsLinks = false
+    /// The suggested category comes first, so the current choice is visible without scrolling the row.
+    @State private var orderedCategories = ItemCategory.allCases
+
+    private enum DetailField: String, CaseIterable, Identifiable {
+        case organization = "Organization"
+        case location = "Location"
+        case address = "Address"
+        case cost = "Cost"
+        case eligibility = "Eligibility"
+        case effort = "Effort"
+
+        var id: String { rawValue }
+
+        var keyPath: ReferenceWritableKeyPath<DraftItem, String?> {
+            switch self {
+            case .organization: return \.organizationName
+            case .location: return \.locationName
+            case .address: return \.address
+            case .cost: return \.costText
+            case .eligibility: return \.eligibilityText
+            case .effort: return \.estimatedEffortText
+            }
+        }
+    }
 
     private var siblingDrafts: [DraftItem] {
         allDrafts.filter { $0.sourceItemID == draft.sourceItemID && $0.isPendingReview }
@@ -56,11 +84,10 @@ struct ReviewView: View {
                 sourceSection
                 basicsSection
                 datesSection
-                detailsSection
-                linksSection
+                if !filledDetails.isEmpty { detailsSection }
+                if showsLinks { linksSection }
                 collectionsSection
-                remindersSection
-                evidenceSection
+                moreDetailsSection
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.md)
@@ -69,25 +96,15 @@ struct ReviewView: View {
         .navigationTitle("Review")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Dismiss") {
-                    dismissDraft()
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Dismiss draft", systemImage: "archivebox") { dismissDraft() }
+                    Button("Delete source", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                } label: {
+                    Image(systemName: "ellipsis")
                 }
                 .disabled(isSaving)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Menu("Save") {
-                    Button("Approve and save") {
-                        Task { await approve(advance: false) }
-                    }
-                    Button("Save and review next") {
-                        Task { await approve(advance: true) }
-                    }
-                    .disabled(nextDraft == nil)
-                    Button("Delete source", role: .destructive) { confirmDelete = true }
-                }
-                .disabled(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Save options")
+                .accessibilityLabel("More actions")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -152,7 +169,7 @@ struct ReviewView: View {
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
-                    ConfidenceBadge(confidence: draft.confidence)
+                    if !draft.isFromOCROnly { ConfidenceBadge(confidence: draft.confidence) }
                     if draft.sourceItem?.isPossibleDuplicate == true {
                         Text("Possible duplicate")
                             .font(Theme.Typography.caption)
@@ -184,7 +201,7 @@ struct ReviewView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Spacing.xs) {
-                        ForEach(ItemCategory.allCases) { category in
+                        ForEach(orderedCategories) { category in
                             Button {
                                 draft.category = category
                             } label: {
@@ -204,15 +221,6 @@ struct ReviewView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-
-                Picker("Status", selection: Binding(
-                    get: { draft.proposedStatus },
-                    set: { draft.proposedStatus = $0 }
-                )) {
-                    ForEach([TaskStatus.todo, .inProgress, .waiting, .scheduled, .inbox]) { status in
-                        Text(status.displayName).tag(status)
-                    }
-                }
             }
             .siftCardStyle()
         }
@@ -255,12 +263,21 @@ struct ReviewView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if let dateConfidence = draft.dateConfidence {
+                    if !draft.isFromOCROnly, let dateConfidence = draft.dateConfidence {
                         ConfidenceBadge(confidence: dateConfidence, label: "Date confidence")
                     }
 
                     Toggle("Confirm due date", isOn: $dateConfirmed)
                         .tint(Theme.Colors.accent)
+
+                    if dateConfirmed {
+                        Toggle("Remind me 7 days before", isOn: $remindSevenDays)
+                        Toggle("Remind me 1 day before", isOn: $remindOneDay)
+                    } else {
+                        Text("Confirm the date to get reminders.")
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 if draft.category == .event {
@@ -292,33 +309,66 @@ struct ReviewView: View {
                 .font(Theme.Typography.headline)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                labeledField("Organization", text: Binding(
-                    get: { draft.organizationName ?? "" },
-                    set: { draft.organizationName = $0.isEmpty ? nil : $0 }
-                ))
-                labeledField("Location", text: Binding(
-                    get: { draft.locationName ?? "" },
-                    set: { draft.locationName = $0.isEmpty ? nil : $0 }
-                ))
-                labeledField("Address", text: Binding(
-                    get: { draft.address ?? "" },
-                    set: { draft.address = $0.isEmpty ? nil : $0 }
-                ))
-                labeledField("Cost", text: Binding(
-                    get: { draft.costText ?? "" },
-                    set: { draft.costText = $0.isEmpty ? nil : $0 }
-                ))
-                labeledField("Eligibility", text: Binding(
-                    get: { draft.eligibilityText ?? "" },
-                    set: { draft.eligibilityText = $0.isEmpty ? nil : $0 }
-                ))
-                labeledField("Effort", text: Binding(
-                    get: { draft.estimatedEffortText ?? "" },
-                    set: { draft.estimatedEffortText = $0.isEmpty ? nil : $0 }
-                ))
+                detailFields(DetailField.allCases.filter(filledDetails.contains))
             }
             .siftCardStyle()
         }
+    }
+
+    /// Everything that is usually empty or rarely changed.
+    private var moreDetailsSection: some View {
+        DisclosureGroup("More details", isExpanded: $showMoreDetails) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                HStack {
+                    Text("Status")
+                        .font(Theme.Typography.body)
+                    Spacer()
+                    Picker("Status", selection: Binding(
+                        get: { draft.proposedStatus },
+                        set: { draft.proposedStatus = $0 }
+                    )) {
+                        ForEach([TaskStatus.todo, .inProgress, .waiting, .scheduled, .inbox]) { status in
+                            Text(status.displayName).tag(status)
+                        }
+                    }
+                }
+                detailFields(DetailField.allCases.filter { !filledDetails.contains($0) })
+                if !showsLinks {
+                    officialURLField
+                    if draft.officialURLString != nil {
+                        Toggle("Confirm official link", isOn: $linkConfirmed)
+                    }
+                }
+                evidence
+            }
+            .padding(.top, Theme.Spacing.sm)
+        }
+        .font(Theme.Typography.headline)
+        .siftCardStyle()
+    }
+
+    private func detailFields(_ fields: [DetailField]) -> some View {
+        ForEach(fields) { field in
+            labeledField(field.rawValue, text: Binding(
+                get: { draft[keyPath: field.keyPath] ?? "" },
+                set: { draft[keyPath: field.keyPath] = $0.isEmpty ? nil : $0 }
+            ))
+        }
+    }
+
+    private var officialURLField: some View {
+        labeledField("Official URL", text: $officialURLText)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+            .onChange(of: officialURLText) { _, newValue in
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed != (draft.officialURLString ?? "") else { return }
+                draft.officialURLString = trimmed.isEmpty ? nil : trimmed
+                if !trimmed.isEmpty {
+                    draft.officialURLProvenance = draft.officialURLProvenance ?? .userEntered
+                }
+                linkConfirmed = false
+            }
     }
 
     private var linksSection: some View {
@@ -327,16 +377,7 @@ struct ReviewView: View {
                 .font(Theme.Typography.headline)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                labeledField("Official URL", text: $officialURLText)
-                    .onChange(of: officialURLText) { _, newValue in
-                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard trimmed != (draft.officialURLString ?? "") else { return }
-                        draft.officialURLString = trimmed.isEmpty ? nil : trimmed
-                        if !trimmed.isEmpty {
-                            draft.officialURLProvenance = draft.officialURLProvenance ?? .userEntered
-                        }
-                        linkConfirmed = false
-                    }
+                officialURLField
 
                 if let provenance = draft.officialURLProvenance {
                     Text("Provenance: \(provenance.displayName)")
@@ -358,7 +399,7 @@ struct ReviewView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if draft.officialURLString != nil || draft.requiresLinkConfirmation {
+                if draft.officialURLString != nil {
                     Toggle("Confirm official link", isOn: $linkConfirmed)
                 }
             }
@@ -408,42 +449,23 @@ struct ReviewView: View {
         }
     }
 
-    private var evidenceSection: some View {
-        Group {
-            if (draft.reasoningSummary?.isEmpty == false) || (draft.evidenceText?.isEmpty == false) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text("Why this was suggested")
-                        .font(Theme.Typography.headline)
-
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        if let reasoning = draft.reasoningSummary, !reasoning.isEmpty {
-                            Text(reasoning)
-                                .font(Theme.Typography.callout)
-                        }
-                        if let evidence = draft.evidenceText, !evidence.isEmpty {
-                            Text(evidence)
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .siftCardStyle()
-                }
-            }
+    @ViewBuilder
+    private var evidence: some View {
+        if !draft.isFromOCROnly, let reasoning = draft.reasoningSummary, !reasoning.isEmpty {
+            evidenceText("Why this was suggested", reasoning)
+        }
+        if let text = draft.evidenceText, !text.isEmpty {
+            evidenceText("Original text", text)
         }
     }
 
-    private var remindersSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Reminders")
-                .font(Theme.Typography.headline)
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Toggle("7 days before", isOn: $remindSevenDays)
-                Toggle("1 day before", isOn: $remindOneDay)
-                Text("Scheduled only after the due date is confirmed.")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .siftCardStyle()
+    private func evidenceText(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(Theme.Typography.callout)
         }
     }
 
@@ -463,6 +485,10 @@ struct ReviewView: View {
         dateConfirmed = !draft.requiresDateConfirmation && draft.dueDate != nil
         officialURLText = draft.officialURLString ?? ""
         linkConfirmed = !draft.requiresLinkConfirmation && draft.officialURLString != nil
+        filledDetails = Set(DetailField.allCases.filter { draft[keyPath: $0.keyPath]?.isEmpty == false })
+        orderedCategories = [draft.category] + ItemCategory.allCases.filter { $0 != draft.category }
+        showsLinks = [draft.officialURLString, draft.originalSourceURLString, draft.searchQuery]
+            .contains { $0?.isEmpty == false }
         selectedCollections = Set(draft.suggestedCollectionNames)
         remindSevenDays = settings.defaultReminderDays.contains(7)
         remindOneDay = settings.defaultReminderDays.contains(1)

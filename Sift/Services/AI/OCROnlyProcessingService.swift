@@ -2,6 +2,9 @@ import Foundation
 
 /// Builds a minimal draft-like extraction from OCR heuristics when no API key is configured.
 nonisolated struct OCROnlyProcessingService: AIProcessingService {
+    /// Stored on each draft, and how `DraftItem.isFromOCROnly` recognizes them.
+    static let reasoningSummary = "OCR-only heuristic extraction; user review required."
+
     func analyze(input: ProcessingInput) async throws -> AIExtractionResponse {
         let allLines = input.ocrText
             .components(separatedBy: .newlines)
@@ -59,7 +62,7 @@ nonisolated struct OCROnlyProcessingService: AIProcessingService {
             dateConfidence: dateConfidence,
             requiresDateConfirmation: requiresDateConfirmation && dueDate != nil,
             requiresLinkConfirmation: url != nil,
-            reasoningSummary: "OCR-only heuristic extraction; user review required.",
+            reasoningSummary: Self.reasoningSummary,
             evidenceText: lines.isEmpty ? url : String(input.ocrText.prefix(240))
         )
 

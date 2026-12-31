@@ -37,6 +37,23 @@ struct ReviewFlowTests {
         #expect(current.nextToReview(in: [current, approved, dismissed]) == nil)
     }
 
+    @Test func onlyOfficialLinksNeedConfirming() {
+        let draft = draft(importA, minutes: 1)
+        draft.requiresLinkConfirmation = true
+        draft.originalSourceURLString = "https://recipes.example.org/soup"
+        #expect(!draft.hasLinkToConfirm)
+        draft.officialURLString = "https://recipes.example.org"
+        #expect(draft.hasLinkToConfirm)
+    }
+
+    @Test func ocrOnlyDraftsAreRecognized() async throws {
+        let input = ProcessingInput(ocrText: "Garden Club Grant", sourceType: .sharedText)
+        let item = try #require(try await OCROnlyProcessingService().analyze(input: input).items.first)
+        let source = SourceItem(sourceType: .sharedText)
+        #expect(DraftItemMapper.makeDraft(from: item, source: source).isFromOCROnly)
+        #expect(!draft(importA, minutes: 1).isFromOCROnly)
+    }
+
     @Test func unavailableSearchReportsAnError() async {
         await #expect(throws: WebSearchError.self) {
             _ = try await DisabledWebSearchService().search(query: "library", organizationHint: nil)

@@ -119,6 +119,16 @@ final class DraftItem {
         !isApproved && !isDismissed
     }
 
+    /// OCR-only drafts carry fixed confidence values, so showing them would say nothing about the draft.
+    var isFromOCROnly: Bool {
+        reasoningSummary == OCROnlyProcessingService.reasoningSummary
+    }
+
+    /// Only an official link can be confirmed; the original source link needs no check.
+    var hasLinkToConfirm: Bool {
+        requiresLinkConfirmation && officialURLString?.isEmpty == false
+    }
+
     /// The draft "Save & next" opens: the rest of this import first (oldest first, matching "Item 1 of 3"),
     /// then the other drafts awaiting review in Inbox order (newest first).
     func nextToReview(in drafts: [DraftItem]) -> DraftItem? {
