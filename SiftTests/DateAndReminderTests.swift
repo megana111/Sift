@@ -41,21 +41,22 @@ struct DeviceTimeZoneTests {
 }
 
 @MainActor
-struct ReminderSyncTests {
-    private final class FakeCenter: ReminderNotificationCenter {
-        var pending: [String: UNNotificationRequest] = [:]
-        func currentAuthorizationStatus() async -> UNAuthorizationStatus { await Task.yield(); return .authorized }
-        func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
-        func add(_ request: UNNotificationRequest) async throws {
-            await Task.yield()
-            pending[request.identifier] = request
-        }
-        func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
-            identifiers.forEach { pending[$0] = nil }
-        }
-        func removeAllPendingNotificationRequests() { pending = [:] }
+final class FakeCenter: ReminderNotificationCenter {
+    var pending: [String: UNNotificationRequest] = [:]
+    func currentAuthorizationStatus() async -> UNAuthorizationStatus { await Task.yield(); return .authorized }
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
+    func add(_ request: UNNotificationRequest) async throws {
+        await Task.yield()
+        pending[request.identifier] = request
     }
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        identifiers.forEach { pending[$0] = nil }
+    }
+    func removeAllPendingNotificationRequests() { pending = [:] }
+}
 
+@MainActor
+struct ReminderSyncTests {
     private let center = FakeCenter()
     private let service: NotificationService
     private let container: ModelContainer
@@ -134,6 +135,21 @@ struct ReminderSyncTests {
         #expect(trigger.dateComponents.year == expected.year)
         #expect(trigger.dateComponents.month == expected.month)
         #expect(trigger.dateComponents.day == expected.day)
+    }
+
+    @Test func datesWithoutATimeRemindAtNine() throws {
+        let calendar = DateFormatters.calendar(in: try #require(TimeZone(identifier: "America/New_York")))
+        func date(_ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour, minute: minute))!
+        }
+        func reminder(_ due: Date, _ days: Int) -> Date? {
+            NotificationService.reminderDate(dueDate: due, daysBefore: days, calendar: calendar)
+        }
+        #expect(reminder(date(1, 20), 1) == date(1, 19, 9))
+        #expect(reminder(date(1, 20), 7) == date(1, 13, 9))
+        #expect(reminder(date(1, 20, 17, 30), 1) == date(1, 19, 17, 30))
+        // Across the spring clock change on March 14.
+        #expect(reminder(date(3, 15), 1) == date(3, 14, 9))
     }
 
     @Test func turningOffDefaultRemindersSurvivesRelaunch() throws {

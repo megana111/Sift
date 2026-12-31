@@ -481,7 +481,8 @@ struct ReviewView: View {
 
     private func hydrateFromDraft() {
         hasDueDate = draft.dueDate != nil
-        editedDueDate = draft.dueDate ?? .now
+        // This picker shows no time, so a new date shouldn't silently pick up the current time.
+        editedDueDate = draft.dueDate ?? Date().startOfDay
         dateConfirmed = !draft.requiresDateConfirmation && draft.dueDate != nil
         officialURLText = draft.officialURLString ?? ""
         linkConfirmed = !draft.requiresLinkConfirmation && draft.officialURLString != nil

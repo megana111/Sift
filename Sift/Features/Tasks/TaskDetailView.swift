@@ -14,6 +14,8 @@ struct TaskDetailView: View {
     @State private var remindSeven = true
     @State private var remindOne = true
     @State private var openedTitle: String?
+    @State private var confirmDelete = false
+    @State private var isDeleting = false
 
     private var source: SourceItem? {
         guard let id = task.sourceItemID else { return nil }
@@ -113,6 +115,15 @@ struct TaskDetailView: View {
                         .accessibilityLabel("View original source")
                 }
             }
+
+            Section {
+                Button("Delete task", role: .destructive) { confirmDelete = true }
+                    .deleteTaskConfirmation(title: task.title, isPresented: $confirmDelete) {
+                        // Deleted in onDisappear, once this screen no longer shows the task.
+                        isDeleting = true
+                        dismiss()
+                    }
+            }
         }
         .navigationTitle("Task")
         .navigationBarTitleDisplayMode(.inline)
@@ -141,6 +152,10 @@ struct TaskDetailView: View {
             remindOne = task.reminders.contains { $0.reminderType == .oneDayBefore } || environment.settings.defaultReminderDays.contains(1)
         }
         .onDisappear {
+            if isDeleting {
+                environment.deleteTask(task, modelContext: modelContext)
+                return
+            }
             task.updatedAt = .now
             try? modelContext.save()
             // Notifications include the title; sync once here rather than on every keystroke.
@@ -172,6 +187,21 @@ struct TaskDetailView: View {
         if remindSeven { days.append(7) }
         if remindOne { days.append(1) }
         environment.notificationService.syncReminders(for: task, daysBefore: days, modelContext: modelContext)
+    }
+}
+
+extension View {
+    func deleteTaskConfirmation(
+        title: String,
+        isPresented: Binding<Bool>,
+        onDelete: @escaping () -> Void
+    ) -> some View {
+        alert("Delete “\(title)”?", isPresented: isPresented) {
+            Button("Delete permanently", role: .destructive, action: onDelete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This also deletes its reminders and Sift's copy of what it was imported from, unless another item uses it. Your Photos library isn't changed. This can't be undone.")
+        }
     }
 }
 

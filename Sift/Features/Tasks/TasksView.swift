@@ -19,6 +19,7 @@ struct TasksView: View {
     @Query(sort: \SiftCollection.name) private var collections: [SiftCollection]
 
     @State private var searchText = ""
+    @State private var taskToDelete: SiftTask?
     @State private var sortOption: SortOption = .dueDate
     @State private var filterCategory: ItemCategory?
     @State private var filterStatus: TaskStatus?
@@ -110,11 +111,23 @@ struct TasksView: View {
                                     Label("Archive", systemImage: "archivebox")
                                 }
                                 .tint(.gray)
+                                Button {
+                                    taskToDelete = task
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                .tint(.red)
                             }
                         }
                     }
                     .listStyle(.insetGrouped)
                 }
+            }
+            .deleteTaskConfirmation(title: taskToDelete?.title ?? "task", isPresented: Binding(
+                get: { taskToDelete != nil },
+                set: { if !$0 { taskToDelete = nil } }
+            )) { [taskToDelete] in
+                if let taskToDelete { environment.deleteTask(taskToDelete, modelContext: modelContext) }
             }
             .navigationTitle("Tasks")
             .searchable(text: $searchText, prompt: "Search tasks")

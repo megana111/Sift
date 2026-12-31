@@ -6,27 +6,31 @@ final class SiftUITests: XCTestCase {
     }
 
     @MainActor
-    func testManualTaskAppearsInTasks() throws {
-        // Unique per run, so a task left by an earlier run can't satisfy the final check.
-        let title = "UI Test Task \(UUID().uuidString.prefix(8))"
-
+    func testManualTaskAppearsInTasksAndCanBeDeleted() throws {
         let app = launchPastOnboarding()
 
-        openAddMenuItem("Add manually", in: app)
+        // Deleting from the task's own screen asks first.
+        let first = addManualTask(in: app)
+        first.tap()
+        XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 5))
+        let delete = app.buttons["Delete task"]
+        for _ in 0..<6 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        confirmDeletion(of: first, in: app)
+        XCTAssertTrue(app.navigationBars["Task"].waitForNonExistence(timeout: 5), "Task screen should close")
 
-        let titleField = app.textFields["Title"]
-        XCTAssertTrue(titleField.waitForExistence(timeout: 5))
-        type(title, into: titleField)
-        app.buttons["Save manual task"].tap()
+        // So does swiping in the list, and Cancel keeps the task.
+        app.tabBars.buttons["Dashboard"].tap()
+        let second = addManualTask(in: app)
+        second.swipeLeft(velocity: .slow)
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.alerts.buttons["Cancel"].waitForExistence(timeout: 5), "Deleting should ask first")
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 5), "Cancel should keep the task")
 
-        // Saving switches to Tasks and opens the new task; close it to reach the list.
-        XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 8), "Saved task should open")
-        app.navigationBars["Task"].buttons["Done"].tap()
-
-        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5), "Tasks tab should be showing")
-        // Each row is one accessibility element labelled "<title>, <category>, <status>".
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "New task should be listed in Tasks")
+        second.swipeLeft(velocity: .slow)
+        app.buttons["Delete"].tap()
+        confirmDeletion(of: second, in: app)
     }
 
     @MainActor
@@ -104,6 +108,37 @@ final class SiftUITests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Starts on the Dashboard, ends on the Tasks list, and returns the new task's row.
+    @MainActor
+    private func addManualTask(in app: XCUIApplication) -> XCUIElement {
+        // Unique per run, so a task left by an earlier run can't satisfy the checks.
+        let title = "UI Test Task \(UUID().uuidString.prefix(8))"
+        openAddMenuItem("Add manually", in: app)
+
+        let titleField = app.textFields["Title"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+        type(title, into: titleField)
+        app.buttons["Save manual task"].tap()
+
+        // Saving switches to Tasks and opens the new task; close it to reach the list.
+        XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 8), "Saved task should open")
+        app.navigationBars["Task"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5), "Tasks tab should be showing")
+
+        // Each row is one button labelled "<title>, <category>, <status>".
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "New task should be listed in Tasks")
+        return row
+    }
+
+    @MainActor
+    private func confirmDeletion(of row: XCUIElement, in app: XCUIApplication) {
+        let confirm = app.alerts.buttons["Delete permanently"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting should ask first")
+        confirm.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Deleted task should leave the list")
+    }
 
     @MainActor
     private func launchPastOnboarding() -> XCUIApplication {

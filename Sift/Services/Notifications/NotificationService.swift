@@ -73,12 +73,25 @@ final class NotificationService {
         return sync
     }
 
+    func waitForPendingSync() async {
+        await lastSync?.value
+    }
+
+    /// When to remind. A due date at exactly midnight has no real time of day, so it reminds at 9 AM.
+    static func reminderDate(dueDate: Date, daysBefore days: Int, calendar: Calendar = .current) -> Date? {
+        guard let day = calendar.date(byAdding: .day, value: -days, to: dueDate) else { return nil }
+        guard dueDate == calendar.startOfDay(for: dueDate) else { return day }
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
+    }
+
     /// Replaces the task's reminders. Finished tasks and unconfirmed or missing dates end up with none.
     func scheduleReminders(
         for task: SiftTask,
         daysBefore: [Int],
         modelContext: ModelContext
     ) async throws {
+        // The task may have been deleted while this waited its turn.
+        guard task.modelContext != nil, !task.isDeleted else { return }
         await cancelReminders(for: task, modelContext: modelContext)
         guard task.isActive, task.isDateConfirmed, task.dueDate != nil, !daysBefore.isEmpty else { return }
 
@@ -90,7 +103,7 @@ final class NotificationService {
         guard status == .authorized || status == .provisional, let dueDate = task.dueDate else { return }
 
         for days in daysBefore where days > 0 {
-            guard let fireDate = Calendar.current.date(byAdding: .day, value: -days, to: dueDate),
+            guard let fireDate = Self.reminderDate(dueDate: dueDate, daysBefore: days),
                   fireDate > .now else { continue }
 
             let identifier = Self.stableIdentifier(taskID: task.id, daysBefore: days)
