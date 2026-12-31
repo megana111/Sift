@@ -285,6 +285,18 @@ final class AppEnvironment {
         }
     }
 
+    func deleteTask(_ task: SiftTask, modelContext: ModelContext) {
+        let service = TaskDeletionService(notificationService: notificationService, mediaStore: mediaStore)
+        Task {
+            do {
+                try await service.delete(task, modelContext: modelContext)
+            } catch {
+                log.error("Failed deleting task", error: error)
+                lastErrorMessage = "Could not delete the task."
+            }
+        }
+    }
+
     func enqueue(sourceItemID: UUID) async {
         if let enqueueHandler {
             await enqueueHandler(sourceItemID)

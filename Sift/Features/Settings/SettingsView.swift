@@ -12,9 +12,7 @@ struct SettingsView: View {
     @Environment(SettingsStore.self) private var settings
 
     @State private var apiKey = ""
-    @State private var searchAPIKey = ""
     @State private var isValidating = false
-    @State private var isValidatingSearch = false
     @State private var statusMessage: String?
     @State private var showDeleteConfirm = false
     @State private var exportURL: URL?
@@ -27,7 +25,7 @@ struct SettingsView: View {
 
         Form {
             aiSection($settings)
-            searchSection($settings)
+            if settings.searchAPIKeyConfigured { savedSearchKeySection }
             importSection($settings)
             notificationSection($settings)
             privacySection
@@ -124,44 +122,23 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func searchSection(_ settings: Bindable<SettingsStore>) -> some View {
+    /// Official-link search isn't connected yet, so its settings stay hidden.
+    /// A key saved by an earlier build can still be removed here.
+    private var savedSearchKeySection: some View {
         Section("Search") {
-            SecureField("Search API key", text: $searchAPIKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityLabel("Search API key")
-
-            HStack {
-                Button("Save search key") {
-                    Task {
-                        do {
-                            try await environment.saveSearchAPIKey(searchAPIKey)
-                            statusMessage = "Search key saved."
-                            searchAPIKey = ""
-                        } catch {
-                            statusMessage = error.localizedDescription
-                        }
-                    }
-                }
-                .disabled(searchAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button("Test connection") {
-                    Task { await testSearch() }
-                }
-                .disabled(isValidatingSearch)
-
-                if settings.searchAPIKeyConfigured.wrappedValue {
-                    Button("Delete", role: .destructive) {
-                        Task {
-                            try? await environment.deleteSearchAPIKey()
-                            statusMessage = "Search key removed."
-                        }
+            Text("Official-link search isn't available yet, so your saved search key isn't used.")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+            Button("Delete search key", role: .destructive) {
+                Task {
+                    do {
+                        try await environment.deleteSearchAPIKey()
+                        statusMessage = "Search key removed."
+                    } catch {
+                        statusMessage = error.localizedDescription
                     }
                 }
             }
-
-            Toggle("Disable automatic official-link search", isOn: settings.disableAutomaticLinkSearch)
         }
     }
 
@@ -249,7 +226,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("OCR runs on your device. Content is sent to your AI provider only when an API key is configured and image upload is enabled.")
+            Text("OCR runs on your device. With an OpenAI API key and OCR-only mode off, the text and links from each import are sent to OpenAI, plus the image if “Upload images to AI” is on. In OCR-only mode, nothing is sent.")
                 .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
 
@@ -295,20 +272,6 @@ struct SettingsView: View {
             statusMessage = "API key validated and saved."
             apiKey = ""
             await environment.refreshKeyStatus()
-        } catch {
-            statusMessage = error.localizedDescription
-        }
-    }
-
-    private func testSearch() async {
-        isValidatingSearch = true
-        defer { isValidatingSearch = false }
-        do {
-            let results = try await environment.webSearchService.search(
-                query: "OpenAI",
-                organizationHint: "OpenAI"
-            )
-            statusMessage = results.isEmpty ? "Search connected, no results." : "Search connected (\(results.count) results)."
         } catch {
             statusMessage = error.localizedDescription
         }

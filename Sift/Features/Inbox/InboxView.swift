@@ -3,7 +3,7 @@ import SwiftData
 
 struct InboxView: View {
     enum Segment: String, CaseIterable, Identifiable {
-        case needsReview = "Needs Review"
+        case needsReview = "To Review"
         case processing = "Processing"
         case failed = "Failed"
         case dismissed = "Dismissed"
@@ -49,7 +49,14 @@ struct InboxView: View {
             .navigationTitle("Inbox")
             .navigationDestination(for: UUID.self) { draftID in
                 if let draft = drafts.first(where: { $0.id == draftID }) {
-                    ReviewView(draft: draft)
+                    ReviewView(draft: draft) { next in
+                        var newPath = path
+                        if !newPath.isEmpty { newPath.removeLast() }
+                        newPath.append(next.id)
+                        path = newPath
+                    }
+                    // New identity per draft, so confirmations and other form state never carry over.
+                    .id(draftID)
                 } else {
                     ContentUnavailableView("Draft unavailable", systemImage: "tray")
                 }
@@ -197,6 +204,8 @@ private struct InboxDraftCard: View {
     var onDismiss: () -> Void
     var onDeleteSource: () -> Void
 
+    @State private var confirmDelete = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
@@ -204,16 +213,17 @@ private struct InboxDraftCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(draft.title.isEmpty ? "Untitled draft" : draft.title)
                         .font(Theme.Typography.headline)
-                    HStack(spacing: Theme.Spacing.xs) {
-                        CategoryChip(category: draft.category)
-                        ConfidenceBadge(confidence: draft.confidence)
+                    // Wraps onto more rows instead of squashing the labels.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Theme.Spacing.xs) { badges }
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) { badges }
                     }
                     if let due = draft.dueDate {
                         Text(DateFormatter.siftMedium.string(from: due))
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if draft.requiresDateConfirmation || draft.requiresLinkConfirmation {
+                    if draft.requiresDateConfirmation || draft.hasLinkToConfirm {
                         Text(confirmationText)
                             .font(Theme.Typography.caption)
                             .foregroundStyle(Theme.Colors.warning)
@@ -226,7 +236,6 @@ private struct InboxDraftCard: View {
                     }
                 }
                 Spacer(minLength: 0)
-                PriorityBadge(priority: draft.priority)
             }
 
             HStack {
@@ -238,7 +247,7 @@ private struct InboxDraftCard: View {
                     .accessibilityLabel("Approve draft")
                 Menu {
                     Button("Dismiss", role: .destructive, action: onDismiss)
-                    Button("Delete source", role: .destructive, action: onDeleteSource)
+                    Button("Delete source", role: .destructive) { confirmDelete = true }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -246,12 +255,20 @@ private struct InboxDraftCard: View {
             }
         }
         .siftCardStyle()
+        .deleteSourceConfirmation(isPresented: $confirmDelete, onDelete: onDeleteSource)
+    }
+
+    @ViewBuilder
+    private var badges: some View {
+        CategoryChip(category: draft.category)
+        PriorityBadge(priority: draft.priority)
+        if !draft.isFromOCROnly { ConfidenceBadge(confidence: draft.confidence) }
     }
 
     private var confirmationText: String {
         var parts: [String] = []
         if draft.requiresDateConfirmation { parts.append("Confirm date") }
-        if draft.requiresLinkConfirmation { parts.append("Confirm link") }
+        if draft.hasLinkToConfirm { parts.append("Confirm link") }
         return parts.joined(separator: " · ")
     }
 }
@@ -260,6 +277,8 @@ private struct InboxSourceCard: View {
     let source: SourceItem
     var onRetry: () -> Void
     var onDelete: () -> Void
+
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -286,10 +305,22 @@ private struct InboxSourceCard: View {
                         .buttonStyle(.borderedProminent)
                         .accessibilityLabel("Retry processing")
                 }
-                Button("Delete", role: .destructive, action: onDelete)
+                Button("Delete", role: .destructive) { confirmDelete = true }
                     .buttonStyle(.bordered)
             }
         }
         .siftCardStyle()
+        .deleteSourceConfirmation(isPresented: $confirmDelete, onDelete: onDelete)
+    }
+}
+
+extension View {
+    func deleteSourceConfirmation(isPresented: Binding<Bool>, onDelete: @escaping () -> Void) -> some View {
+        confirmationDialog("Delete this import?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Delete import", role: .destructive, action: onDelete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its image and any drafts are deleted too. Tasks you already saved are kept. This can't be undone.")
+        }
     }
 }

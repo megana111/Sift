@@ -17,7 +17,7 @@ nonisolated enum DateFormatters {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
@@ -48,11 +48,7 @@ nonisolated enum DateFormatters {
         iso8601.string(from: date)
     }
 
-    static func losAngelesTimeZone() -> TimeZone {
-        TimeZone(identifier: "America/Los_Angeles") ?? .current
-    }
-
-    static func calendar(in timeZone: TimeZone = losAngelesTimeZone()) -> Calendar {
+    static func calendar(in timeZone: TimeZone = .current) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = Locale(identifier: "en_US_POSIX")

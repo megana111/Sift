@@ -98,6 +98,14 @@ final class SiftTask {
         }
     }
 
+    /// Changes status and keeps `completedAt` consistent with it.
+    func updateStatus(_ newStatus: TaskStatus) {
+        guard newStatus != status else { return }
+        status = newStatus
+        completedAt = newStatus == .completed ? .now : nil
+        updatedAt = .now
+    }
+
     init(
         id: UUID = UUID(),
         sourceItemID: UUID? = nil,

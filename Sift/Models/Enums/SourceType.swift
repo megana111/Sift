@@ -10,6 +10,13 @@ enum SourceType: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    var isImage: Bool {
+        switch self {
+        case .screenshot, .photo, .sharedImage: return true
+        case .note, .sharedText, .url: return false
+        }
+    }
+
     var displayName: String {
         switch self {
         case .screenshot: return "Screenshot"

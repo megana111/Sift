@@ -34,7 +34,6 @@ Notifications are **not** requested during onboarding.
 - Media retention policy
 - Export JSON
 - Delete all local data
-- Disable automatic official-link search
 
 ## Claims we do not make
 

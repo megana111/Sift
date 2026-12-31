@@ -14,7 +14,7 @@ protocol WebSearchService: Sendable {
 
 nonisolated struct DisabledWebSearchService: WebSearchService {
     func search(query: String, organizationHint: String?) async throws -> [SearchResult] {
-        []
+        throw WebSearchError.disabled
     }
 }
 
@@ -29,7 +29,7 @@ nonisolated enum WebSearchError: Error, LocalizedError, Sendable {
         case .invalidEndpoint: return "Search endpoint is invalid."
         case .network: return "Search network error."
         case .malformedResponse: return "Search response was malformed."
-        case .disabled: return "Web search is disabled."
+        case .disabled: return "Official-link search isn't available in this version yet."
         }
     }
 }

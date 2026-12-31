@@ -13,6 +13,9 @@ struct TaskDetailView: View {
     @State private var showSource = false
     @State private var remindSeven = true
     @State private var remindOne = true
+    @State private var openedTitle: String?
+    @State private var confirmDelete = false
+    @State private var isDeleting = false
 
     private var source: SourceItem? {
         guard let id = task.sourceItemID else { return nil }
@@ -35,7 +38,7 @@ struct TaskDetailView: View {
                 }
                 Picker("Status", selection: Binding(
                     get: { task.status },
-                    set: { task.status = $0 }
+                    set: { task.updateStatus($0) }
                 )) {
                     ForEach(TaskStatus.allCases) { Text($0.displayName).tag($0) }
                 }
@@ -86,9 +89,7 @@ struct TaskDetailView: View {
             Section("Reminders") {
                 Toggle("7 days before", isOn: $remindSeven)
                 Toggle("1 day before", isOn: $remindOne)
-                Button("Update reminders") {
-                    Task { await updateReminders() }
-                }
+                Button("Update reminders") { syncReminders() }
                 .accessibilityLabel("Update reminders")
                 ForEach(task.reminders, id: \.id) { reminder in
                     LabeledContent(reminder.reminderType.displayName, value: DateFormatter.siftMediumDateTime.string(from: reminder.scheduledDate))
@@ -114,6 +115,15 @@ struct TaskDetailView: View {
                         .accessibilityLabel("View original source")
                 }
             }
+
+            Section {
+                Button("Delete task", role: .destructive) { confirmDelete = true }
+                    .deleteTaskConfirmation(title: task.title, isPresented: $confirmDelete) {
+                        // Deleted in onDisappear, once this screen no longer shows the task.
+                        isDeleting = true
+                        dismiss()
+                    }
+            }
         }
         .navigationTitle("Task")
         .navigationBarTitleDisplayMode(.inline)
@@ -133,13 +143,23 @@ struct TaskDetailView: View {
                 }
             }
         }
+        .onChange(of: task.status) { syncReminders() }
+        .onChange(of: task.dueDate) { syncReminders() }
+        .onChange(of: task.isDateConfirmed) { syncReminders() }
         .onAppear {
+            openedTitle = task.title
             remindSeven = task.reminders.contains { $0.reminderType == .sevenDaysBefore } || environment.settings.defaultReminderDays.contains(7)
             remindOne = task.reminders.contains { $0.reminderType == .oneDayBefore } || environment.settings.defaultReminderDays.contains(1)
         }
         .onDisappear {
+            if isDeleting {
+                environment.deleteTask(task, modelContext: modelContext)
+                return
+            }
             task.updatedAt = .now
             try? modelContext.save()
+            // Notifications include the title; sync once here rather than on every keystroke.
+            if let openedTitle, openedTitle != task.title { syncReminders() }
         }
     }
 
@@ -162,19 +182,25 @@ struct TaskDetailView: View {
         try? modelContext.save()
     }
 
-    private func updateReminders() async {
+    private func syncReminders() {
         var days: [Int] = []
         if remindSeven { days.append(7) }
         if remindOne { days.append(1) }
-        do {
-            try await environment.notificationService.scheduleReminders(
-                for: task,
-                daysBefore: days,
-                modelContext: modelContext
-            )
-            try modelContext.save()
-        } catch {
-            environment.lastErrorMessage = error.localizedDescription
+        environment.notificationService.syncReminders(for: task, daysBefore: days, modelContext: modelContext)
+    }
+}
+
+extension View {
+    func deleteTaskConfirmation(
+        title: String,
+        isPresented: Binding<Bool>,
+        onDelete: @escaping () -> Void
+    ) -> some View {
+        alert("Delete “\(title)”?", isPresented: isPresented) {
+            Button("Delete permanently", role: .destructive, action: onDelete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This also deletes its reminders and Sift's copy of what it was imported from, unless another item uses it. Your Photos library isn't changed. This can't be undone.")
         }
     }
 }

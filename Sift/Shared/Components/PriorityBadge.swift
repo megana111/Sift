@@ -23,6 +23,7 @@ struct PriorityBadge: View {
 
     var body: some View {
         Label(priority.displayName, systemImage: symbol)
+            .labelStyle(.chip)
             .font(Theme.Typography.caption.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, Theme.Spacing.xs)

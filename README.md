@@ -14,7 +14,7 @@ Sift is a native iPhone app that turns screenshots, shared Apple Notes, links, a
 - Multi-item drafts from one source; user review required before save
 - Tasks, Today, Collections, Dashboard inbox overview
 - Confirmed-deadline reminders (7-day / 1-day defaults)
-- Optional official-link search (disabled until configured)
+- Official-link search (planned; not available yet)
 - Duplicate detection (hash / URL / OCR similarity) without silent deletion
 - Local SwiftData persistence, Keychain API keys, JSON export / wipe
 
@@ -38,7 +38,6 @@ Core pipeline: **Import → SourceItem (queue) → OCR → AI → DraftItem(s) �
 - iOS 17.0+
 - Apple Developer team for device install and App Groups
 - Optional: OpenAI API key
-- Optional: Search API endpoint + key
 
 ## Setup
 
@@ -80,10 +79,9 @@ Entitlements files already declare this. In Xcode, confirm the capability is ena
 
 Never commit keys. Never put keys in source, UserDefaults, or SwiftData.
 
-### 5. Search provider (optional)
+### 5. Search provider (not available yet)
 
-Settings → Search: paste API key and configure endpoint used by `ConfigurableURLSearchService`.  
-If unset, official-link search stays disabled; the rest of the app works.
+`ConfigurableURLSearchService` exists but is not connected, so Settings shows no search options. The rest of the app works without it.
 
 ### 6. Photos
 
@@ -129,7 +127,7 @@ OCR runs on-device. Cloud AI receives OCR text and optionally a resized image on
 
 - No continuous real-time screenshot monitoring (scan on open / manual scan)
 - No silent full Apple Notes access
-- Official-link search requires a configured provider
+- Official-link search is not available yet
 - App Group ID must match your Team’s allowed groups
 - Empty App Icon slot — add a 1024×1024 icon before App Store submission
 - Cloud sync, accounts, subscriptions deferred

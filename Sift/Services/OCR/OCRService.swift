@@ -53,9 +53,17 @@ nonisolated struct VisionOCRService: OCRService {
 
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
-            try handler.perform([textRequest, barcodeRequest])
+            try handler.perform([textRequest])
         } catch {
+            SiftLogger.ocr.error("Text recognition failed", error: error)
             throw OCRServiceError.recognitionFailed
+        }
+
+        // Barcodes are a bonus: a detector failure (e.g. in the Simulator) must not discard recognized text.
+        do {
+            try handler.perform([barcodeRequest])
+        } catch {
+            SiftLogger.ocr.error("Barcode detection failed; continuing with text only", error: error)
         }
 
         let observations = textRequest.results ?? []
