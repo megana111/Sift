@@ -9,6 +9,8 @@ struct ReviewView: View {
     @Environment(AppRouter.self) private var router
 
     @Bindable var draft: DraftItem
+    /// Replaces this screen with the given draft's review.
+    var onOpenNext: (DraftItem) -> Void
     @Query(sort: \SiftCollection.name, order: .forward) private var collections: [SiftCollection]
     @Query(sort: \DraftItem.createdAt, order: .forward) private var allDrafts: [DraftItem]
 
@@ -24,10 +26,13 @@ struct ReviewView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showFullImage = false
+    @State private var confirmDelete = false
 
     private var siblingDrafts: [DraftItem] {
         allDrafts.filter { $0.sourceItemID == draft.sourceItemID && $0.isPendingReview }
     }
+
+    private var nextDraft: DraftItem? { draft.nextToReview(in: allDrafts) }
 
     private var progressLabel: String? {
         guard siblingDrafts.count > 1,
@@ -78,10 +83,8 @@ struct ReviewView: View {
                     Button("Save and review next") {
                         Task { await approve(advance: true) }
                     }
-                    .disabled(siblingDrafts.count < 2)
-                    Button("Delete source", role: .destructive) {
-                        Task { await deleteSource() }
-                    }
+                    .disabled(nextDraft == nil)
+                    Button("Delete source", role: .destructive) { confirmDelete = true }
                 }
                 .disabled(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Save options")
@@ -89,22 +92,33 @@ struct ReviewView: View {
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: Theme.Spacing.sm) {
-                Button("Approve") {
+                Button {
                     Task { await approve(advance: false) }
+                } label: {
+                    Text("Approve").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Approve and save")
 
-                Button("Save & next") {
+                Button {
                     Task { await approve(advance: true) }
+                } label: {
+                    Text("Save & next").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(isSaving || siblingDrafts.count < 2)
+                .disabled(isSaving || nextDraft == nil)
                 .accessibilityLabel("Save and review next")
             }
-            .padding()
-            .background(.bar)
+            .controlSize(.large)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(maxWidth: .infinity)
+            .background(Theme.Colors.groupedBackground)
+            .overlay(alignment: .top) { Divider() }
+        }
+        .deleteSourceConfirmation(isPresented: $confirmDelete) {
+            Task { await deleteSource() }
         }
         .sheet(isPresented: $showFullImage) {
             NavigationStack {
@@ -229,6 +243,8 @@ struct ReviewView: View {
                         displayedComponents: [.date]
                     )
                     .onChange(of: editedDueDate) { _, newValue in
+                        // Loading the draft also lands here; only a real edit needs confirming again.
+                        guard newValue != draft.dueDate else { return }
                         draft.dueDate = newValue
                         dateConfirmed = false
                     }
@@ -314,6 +330,7 @@ struct ReviewView: View {
                 labeledField("Official URL", text: $officialURLText)
                     .onChange(of: officialURLText) { _, newValue in
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard trimmed != (draft.officialURLString ?? "") else { return }
                         draft.officialURLString = trimmed.isEmpty ? nil : trimmed
                         if !trimmed.isEmpty {
                             draft.officialURLProvenance = draft.officialURLProvenance ?? .userEntered
@@ -454,6 +471,7 @@ struct ReviewView: View {
     private func approve(advance: Bool) async {
         isSaving = true
         defer { isSaving = false }
+        let next = advance ? nextDraft : nil
 
         if hasDueDate {
             draft.dueDate = editedDueDate
@@ -479,12 +497,8 @@ struct ReviewView: View {
                 remindDays: days,
                 modelContext: modelContext
             )
-            if advance {
-                let next = siblingDrafts.first { $0.id != draft.id }
-                if next == nil {
-                    router.openTasks(taskID: task.id)
-                }
-                dismiss()
+            if let next {
+                onOpenNext(next)
             } else {
                 router.openTasks(taskID: task.id)
                 dismiss()

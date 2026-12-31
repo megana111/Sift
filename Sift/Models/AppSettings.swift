@@ -90,7 +90,8 @@ final class SettingsStore {
             self.mediaRetentionPolicy = .default
         }
 
-        if let days = defaults.array(forKey: Key.defaultReminderDays) as? [Int], !days.isEmpty {
+        // An empty array is a real choice (both reminders off), so only fall back when nothing is stored.
+        if let days = defaults.array(forKey: Key.defaultReminderDays) as? [Int] {
             self.defaultReminderDays = days
         } else {
             self.defaultReminderDays = [7, 1]

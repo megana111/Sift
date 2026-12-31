@@ -113,13 +113,9 @@ struct TodayView: View {
     }
 
     private func complete(_ task: SiftTask) {
-        task.status = .completed
-        task.completedAt = .now
-        task.updatedAt = .now
+        task.updateStatus(.completed)
         try? modelContext.save()
-        Task {
-            await environment.notificationService.cancelReminders(for: task, modelContext: modelContext)
-        }
+        syncReminders(for: task)
     }
 
     private func snooze(_ task: SiftTask) {
@@ -127,15 +123,15 @@ struct TodayView: View {
         task.dueDate = due.adding(days: 1)
         task.updatedAt = .now
         try? modelContext.save()
-        if task.isDateConfirmed {
-            Task {
-                try? await environment.notificationService.scheduleReminders(
-                    for: task,
-                    daysBefore: environment.settings.defaultReminderDays,
-                    modelContext: modelContext
-                )
-            }
-        }
+        syncReminders(for: task)
+    }
+
+    private func syncReminders(for task: SiftTask) {
+        environment.notificationService.syncReminders(
+            for: task,
+            daysBefore: environment.settings.defaultReminderDays,
+            modelContext: modelContext
+        )
     }
 
     private func openLink(_ task: SiftTask) {
@@ -203,15 +199,17 @@ private struct TodayTaskRow: View {
 }
 
 private struct EditDateSheet: View {
-    @Bindable var task: SiftTask
+    let task: SiftTask
     var onDone: () -> Void
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppEnvironment.self) private var environment
     @State private var date: Date = .now
+    @State private var isDateConfirmed = false
 
     var body: some View {
         Form {
             DatePicker("Due date", selection: $date, displayedComponents: [.date, .hourAndMinute])
-            Toggle("Date confirmed", isOn: $task.isDateConfirmed)
+            Toggle("Date confirmed", isOn: $isDateConfirmed)
         }
         .navigationTitle("Edit date")
         .toolbar {
@@ -221,12 +219,21 @@ private struct EditDateSheet: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     task.dueDate = date
+                    task.isDateConfirmed = isDateConfirmed
                     task.updatedAt = .now
                     try? modelContext.save()
+                    environment.notificationService.syncReminders(
+                        for: task,
+                        daysBefore: environment.settings.defaultReminderDays,
+                        modelContext: modelContext
+                    )
                     onDone()
                 }
             }
         }
-        .onAppear { date = task.dueDate ?? .now }
+        .onAppear {
+            date = task.dueDate ?? .now
+            isDateConfirmed = task.isDateConfirmed
+        }
     }
 }

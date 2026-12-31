@@ -146,9 +146,9 @@ struct OnboardingView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .buttonStyle(.bordered)
-                .accessibilityHint("Process imports locally without sending images to an AI provider.")
+                .accessibilityHint("Process imports on this device without sending anything to an AI provider.")
 
-                Text("OCR runs on your device. Images are only sent to your AI provider when you enable that option and an API key is configured.")
+                Text("OCR runs on your device. With an OpenAI API key and OCR-only mode off, the text and links from each import are sent to OpenAI, plus the image unless you turn off “Upload images to AI” in Settings. In OCR-only mode, nothing is sent.")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }

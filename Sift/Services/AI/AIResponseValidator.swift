@@ -23,8 +23,10 @@ nonisolated enum AIResponseValidator {
         guard trimmedTitle.count <= 200 else { return nil }
 
         let lowered = trimmedTitle.lowercased()
-        let nonsense = ["lorem ipsum", "example item", "n/a", "null", "undefined", "test item 123"]
-        if nonsense.contains(where: { lowered == $0 || lowered.contains($0) }) {
+        // Short placeholders must match exactly: real titles can contain them ("Sign in/apply today").
+        let placeholders = ["n/a", "null", "undefined"]
+        let nonsense = ["lorem ipsum", "example item", "test item 123"]
+        if placeholders.contains(lowered) || nonsense.contains(where: lowered.contains) {
             return nil
         }
 

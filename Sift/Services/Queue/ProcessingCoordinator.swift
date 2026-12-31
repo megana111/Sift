@@ -352,7 +352,7 @@ actor ProcessingCoordinator {
             ocrText: ocrText,
             imageData: imageDataForAI,
             sourceType: snapshot.sourceType,
-            timezone: DateFormatters.losAngelesTimeZone(),
+            timezone: .current,
             currentDate: .now,
             originalURLString: snapshot.originalURLString,
             detectedURLs: detectedURLs,

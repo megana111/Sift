@@ -16,12 +16,12 @@ nonisolated struct RelativeDateParseResult: Sendable, Equatable {
     }
 }
 
-/// Parses relative dates in free text using a reference date and timezone (default America/Los_Angeles).
+/// Parses calendar and relative dates in free text using a reference date and timezone (defaults to the device's).
 nonisolated enum RelativeDateParser {
     static func parse(
         in text: String,
         reference: Date = .now,
-        timeZone: TimeZone = DateFormatters.losAngelesTimeZone()
+        timeZone: TimeZone = .current
     ) -> RelativeDateParseResult? {
         parse(in: text, referenceDate: reference, timeZone: timeZone)
     }
@@ -29,8 +29,13 @@ nonisolated enum RelativeDateParser {
     static func parse(
         in text: String,
         referenceDate: Date,
-        timeZone: TimeZone = DateFormatters.losAngelesTimeZone()
+        timeZone: TimeZone = .current
     ) -> RelativeDateParseResult? {
+        // "Friday, January 22" means that date, not the coming Friday.
+        if let explicit = CalendarDateParser.parse(in: text, referenceDate: referenceDate, timeZone: timeZone) {
+            return explicit
+        }
+
         let lowered = text.lowercased()
         let calendar = DateFormatters.calendar(in: timeZone)
 
@@ -106,7 +111,7 @@ nonisolated enum RelativeDateParser {
     static func nextWeekday(
         _ weekday: Int,
         from reference: Date,
-        timeZone: TimeZone = DateFormatters.losAngelesTimeZone()
+        timeZone: TimeZone = .current
     ) -> Date {
         let calendar = DateFormatters.calendar(in: timeZone)
         let current = calendar.component(.weekday, from: reference)

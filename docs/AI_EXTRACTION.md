@@ -16,7 +16,7 @@ Extract zero or more actionable/reference items. Categories: application, event,
 ## Context passed to the model
 
 - Current date
-- Time zone: `America/Los_Angeles` (configurable later)
+- Time zone: the device's current time zone
 - OCR text
 - Optional compressed image
 - Source type
@@ -27,7 +27,7 @@ See `AIModels.swift` (`AIExtractionResponse` / `AIExtractedItem`). Key fields in
 
 ## OCR-only mode
 
-When no API key is configured (or OCR-only is enabled), `OCROnlyProcessingService` builds a minimal draft from the first lines of OCR text. Review is still required.
+When no API key is configured (or OCR-only is enabled), `OCROnlyProcessingService` builds a minimal draft from the first lines of OCR text. For images, leading status bar lines (clock, battery, network) are skipped. Due dates come from calendar dates ("January 20, 2027", "20 Jan at 5 PM", "1/20/2027", "2027-01-20") or relative phrases ("tomorrow", "in 2 weeks", "Friday"); a date after a word like "due" or "closes" is preferred. Numeric dates are read month first. Review is still required.
 
 ## Provider setup
 

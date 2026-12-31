@@ -197,17 +197,21 @@ struct TasksView: View {
     }
 
     private func complete(_ task: SiftTask) {
-        task.status = .completed
-        task.completedAt = .now
-        task.updatedAt = .now
-        try? modelContext.save()
-        Task { await environment.notificationService.cancelReminders(for: task, modelContext: modelContext) }
+        setStatus(.completed, for: task)
     }
 
     private func archive(_ task: SiftTask) {
-        task.status = .archived
-        task.updatedAt = .now
+        setStatus(.archived, for: task)
+    }
+
+    private func setStatus(_ status: TaskStatus, for task: SiftTask) {
+        task.updateStatus(status)
         try? modelContext.save()
+        environment.notificationService.syncReminders(
+            for: task,
+            daysBefore: environment.settings.defaultReminderDays,
+            modelContext: modelContext
+        )
     }
 }
 

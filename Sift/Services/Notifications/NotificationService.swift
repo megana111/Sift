@@ -2,15 +2,35 @@ import Foundation
 import UserNotifications
 import SwiftData
 
+/// The parts of `UNUserNotificationCenter` Sift uses, so reminder logic can be tested without a permission prompt.
+@MainActor
+protocol ReminderNotificationCenter {
+    func currentAuthorizationStatus() async -> UNAuthorizationStatus
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
+    func add(_ request: UNNotificationRequest) async throws
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String])
+    func removeAllPendingNotificationRequests()
+}
+
+extension UNUserNotificationCenter: ReminderNotificationCenter {
+    func currentAuthorizationStatus() async -> UNAuthorizationStatus {
+        await notificationSettings().authorizationStatus
+    }
+}
+
 @MainActor
 final class NotificationService {
-    private let center = UNUserNotificationCenter.current()
+    private let center: any ReminderNotificationCenter
     private let log = SiftLogger.notifications
+    private var lastSync: Task<Void, Never>?
+
+    init(center: any ReminderNotificationCenter = UNUserNotificationCenter.current()) {
+        self.center = center
+    }
 
     /// Refreshes and returns the current notification authorization status.
     func authorizationStatus() async -> UNAuthorizationStatus {
-        let status = await center.notificationSettings().authorizationStatus
-        return status
+        await center.currentAuthorizationStatus()
     }
 
     /// Request permission when needed (e.g. after first confirmed deadline). Not on launch.
@@ -31,21 +51,43 @@ final class NotificationService {
         try await scheduleReminders(for: task, daysBefore: [7, 1], modelContext: modelContext)
     }
 
+    /// Call after any change to a task's status, date or title: replaces its reminders, or removes them
+    /// when it no longer needs any. Runs one sync at a time so rapid edits end on the latest values.
+    @discardableResult
+    func syncReminders(
+        for task: SiftTask,
+        daysBefore: [Int],
+        modelContext: ModelContext
+    ) -> Task<Void, Never> {
+        let previous = lastSync
+        let sync = Task {
+            await previous?.value
+            do {
+                try await scheduleReminders(for: task, daysBefore: daysBefore, modelContext: modelContext)
+                try modelContext.save()
+            } catch {
+                log.error("Reminder sync failed", error: error)
+            }
+        }
+        lastSync = sync
+        return sync
+    }
+
+    /// Replaces the task's reminders. Finished tasks and unconfirmed or missing dates end up with none.
     func scheduleReminders(
         for task: SiftTask,
         daysBefore: [Int],
         modelContext: ModelContext
     ) async throws {
-        guard task.isDateConfirmed, let dueDate = task.dueDate else { return }
+        await cancelReminders(for: task, modelContext: modelContext)
+        guard task.isActive, task.isDateConfirmed, task.dueDate != nil, !daysBefore.isEmpty else { return }
 
         var status = await authorizationStatus()
         if status == .notDetermined {
             _ = await requestAuthorization()
             status = await authorizationStatus()
         }
-        guard status == .authorized || status == .provisional else { return }
-
-        await cancelReminders(for: task, modelContext: modelContext)
+        guard status == .authorized || status == .provisional, let dueDate = task.dueDate else { return }
 
         for days in daysBefore where days > 0 {
             guard let fireDate = Calendar.current.date(byAdding: .day, value: -days, to: dueDate),

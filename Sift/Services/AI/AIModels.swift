@@ -14,7 +14,7 @@ nonisolated struct ProcessingInput: Sendable {
         ocrText: String,
         imageData: Data? = nil,
         sourceType: SourceType,
-        timezone: TimeZone = DateFormatters.losAngelesTimeZone(),
+        timezone: TimeZone = .current,
         currentDate: Date = .now,
         originalURLString: String? = nil,
         detectedURLs: [String] = [],
