@@ -10,7 +10,7 @@ Sift is a native iPhone app that turns screenshots, shared Apple Notes, links, a
 - Share Extension for text, URLs, and images (including from Apple Notes)
 - App Intents / Shortcuts: Add Text, Add URL, Add Note, Process Inbox
 - On-device OCR (Vision)
-- OpenAI structured extraction (replaceable provider) with OCR-only fallback
+- Structured extraction with Claude or OpenAI (your own key), with OCR-only fallback
 - Multi-item drafts from one source; user review required before save
 - Tasks, Today, Collections, Dashboard inbox overview
 - Confirmed-deadline reminders (7-day / 1-day defaults)
@@ -37,7 +37,7 @@ Core pipeline: **Import → SourceItem (queue) → OCR → AI → DraftItem(s) �
 - Xcode 16+ (developed with Xcode 26 / iOS 17 deployment target)
 - iOS 17.0+
 - Apple Developer team for device install and App Groups
-- Optional: OpenAI API key
+- Optional: Claude or OpenAI API key
 
 ## Setup
 
@@ -70,10 +70,10 @@ Entitlements files already declare this. In Xcode, confirm the capability is ena
 - `SiftShareExtension/SharePayload.swift` / Share extension constants
 - App Intent writer in `Sift/AppIntents/SiftAppIntents.swift`
 
-### 4. OpenAI key
+### 4. AI key
 
 1. Run the app → complete onboarding or open **Settings → AI**
-2. Paste your key → **Validate**
+2. Pick Claude or OpenAI, paste your key → **Validate key**
 3. Key is stored only in the Keychain (`com.megana.sift`)
 4. Or choose **Skip and use OCR-only**
 

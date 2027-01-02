@@ -39,4 +39,4 @@ Or use Product → Test in Xcode.
 
 ## Mocks
 
-`MockAIProcessingService` is for tests and previews only. Production uses OpenAI when configured, otherwise OCR-only.
+`MockAIProcessingService` is for tests and previews only. Production uses Claude or OpenAI when configured, otherwise OCR-only.

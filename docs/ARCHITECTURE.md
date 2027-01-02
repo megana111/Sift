@@ -21,7 +21,7 @@ SwiftData models + Application Support media files + App Group payloads
 | Component | Role |
 |-----------|------|
 | `ProcessingCoordinator` | Persistent import queue; one-at-a-time OCR → AI → DraftItems |
-| `AIProcessingService` | Provider-agnostic extraction (`OpenAIProcessingService`, OCR-only fallback) |
+| `AIProcessingService` | Provider-agnostic extraction (`ClaudeProcessingService`, `OpenAIProcessingService`, OCR-only fallback) |
 | `OCRService` | On-device Vision text/QR/URL extraction |
 | `MediaStore` | App-controlled image storage, thumbnails, AI-resized uploads |
 | `ShareImportService` | Ingests App Group payloads from Share Extension / App Intents |

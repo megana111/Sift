@@ -7,6 +7,7 @@ struct OnboardingView: View {
     @Environment(SettingsStore.self) private var settings
 
     @State private var page = 0
+    @State private var provider = AIProvider.claude
     @State private var apiKey = ""
     @State private var isValidating = false
     @State private var statusMessage: String?
@@ -110,15 +111,22 @@ struct OnboardingView: View {
                 header(
                     symbol: "cpu",
                     title: "Set up AI processing.",
-                    message: "Add an OpenAI API key for richer extraction, or skip and use on-device OCR-only mode."
+                    message: "Add a Claude or OpenAI API key for richer extraction, or skip and use on-device OCR-only mode."
                 )
 
-                SecureField("OpenAI API key", text: $apiKey)
+                Picker("Provider", selection: $provider) {
+                    ForEach(AIProvider.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(isValidating)
+                .onChange(of: provider) { apiKey = "" }
+
+                SecureField(provider.keyFieldLabel, text: $apiKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(Theme.Spacing.md)
                     .background(Theme.Colors.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                    .accessibilityLabel("OpenAI API key")
+                    .accessibilityLabel(provider.keyFieldLabel)
 
                 if let statusMessage {
                     Text(statusMessage)
@@ -148,7 +156,7 @@ struct OnboardingView: View {
                 .buttonStyle(.bordered)
                 .accessibilityHint("Process imports on this device without sending anything to an AI provider.")
 
-                Text("OCR runs on your device. With an OpenAI API key and OCR-only mode off, the text and links from each import are sent to OpenAI, plus the image unless you turn off “Upload images to AI” in Settings. In OCR-only mode, nothing is sent.")
+                Text(provider.privacyNote)
                     .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
@@ -202,9 +210,8 @@ struct OnboardingView: View {
         isValidating = true
         defer { isValidating = false }
         do {
-            _ = try await environment.validateAPIKey(apiKey)
+            try await environment.validateAndSaveAPIKey(apiKey, for: provider)
             statusMessage = "API key saved."
-            settings.ocrOnlyMode = false
             completeOnboarding()
         } catch {
             statusMessage = error.localizedDescription

@@ -229,7 +229,7 @@ actor ProcessingCoordinator {
         do {
             try await process(sourceItemID: nextID)
             rateLimitHits[nextID] = nil
-            // Pace OpenAI calls when bulk-importing screenshots.
+            // Pace AI calls when bulk-importing screenshots.
             if !queue.isEmpty {
                 try? await Task.sleep(nanoseconds: interItemDelayNanoseconds)
             }

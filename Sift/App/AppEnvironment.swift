@@ -28,7 +28,7 @@ final class AppEnvironment {
     var isQueuePaused = false
     var lastErrorMessage: String?
     var newScreenshotCount = 0
-    var hasOpenAIKey = false
+    private(set) var providersWithKey: Set<AIProvider> = []
     var notificationAuthorizationStatus: UNAuthorizationStatus = .notDetermined
     var isImportingScreenshots = false
     var screenshotImportProgress: Double = 0
@@ -108,14 +108,7 @@ final class AppEnvironment {
             ocrService: ocrService,
             duplicateService: duplicateService,
             aiFactory: {
-                let hasKey = await keychain.hasValue(for: .openaiAPIKey)
-                if settings.ocrOnlyMode || !hasKey {
-                    return OCROnlyProcessingService()
-                }
-                return OpenAIProcessingService(
-                    model: settings.preferredAIModel.isEmpty ? "gpt-4o-mini" : settings.preferredAIModel,
-                    uploadImages: settings.uploadImagesToAI
-                )
+                await Self.makeAIService(settings: settings, keychain: keychain)
             },
             pipelineFactory: {
                 SwiftDataProcessingPipeline(modelContext: container.mainContext)
@@ -131,8 +124,40 @@ final class AppEnvironment {
         processNextHandler = { await coordinator.processNextIfNeeded() }
     }
 
+    static func makeAIService(
+        settings: SettingsStore,
+        keychain: any KeychainStoreProtocol
+    ) async -> any AIProcessingService {
+        let provider = settings.aiProvider
+        let hasKey = await keychain.hasValue(for: provider.keychainKey)
+        guard !settings.ocrOnlyMode, hasKey else { return OCROnlyProcessingService() }
+
+        switch provider {
+        case .claude:
+            return ClaudeProcessingService(
+                apiKeyProvider: { try await keychain.load(.anthropicAPIKey) },
+                model: settings.claudeModel,
+                uploadImages: settings.uploadImagesToAI
+            )
+        case .openAI:
+            return OpenAIProcessingService(
+                apiKeyProvider: { try await keychain.load(.openaiAPIKey) },
+                model: settings.preferredAIModel.isEmpty ? "gpt-4o-mini" : settings.preferredAIModel,
+                uploadImages: settings.uploadImagesToAI
+            )
+        }
+    }
+
     func refreshKeyStatus() async {
-        hasOpenAIKey = await keychain.hasValue(for: .openaiAPIKey)
+        var found: Set<AIProvider> = []
+        for provider in AIProvider.allCases where await keychain.hasValue(for: provider.keychainKey) {
+            found.insert(provider)
+        }
+        providersWithKey = found
+        // OpenAI was the only choice before Claude was added, so anyone already using it stays on it.
+        if !settings.hasChosenAIProvider, found == [.openAI] {
+            settings.aiProvider = .openAI
+        }
         notificationAuthorizationStatus = await notificationService.authorizationStatus()
     }
 
@@ -470,35 +495,25 @@ final class AppEnvironment {
 
     // MARK: - API key
 
-    func saveAPIKey(_ key: String) async throws {
-        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw AppEnvironmentError.invalidAPIKey }
-        try await keychain.save(trimmed, for: .openaiAPIKey)
-        hasOpenAIKey = true
+    private func saveAPIKey(_ key: String, for provider: AIProvider) async throws {
+        try await keychain.save(key, for: provider.keychainKey)
+        providersWithKey.insert(provider)
+        settings.aiProvider = provider
         settings.ocrOnlyMode = false
         // Start (or resume) processing now that cloud AI is available.
         await processNextIfNeeded()
     }
 
-    func deleteAPIKey() async throws {
-        try await keychain.delete(.openaiAPIKey)
-        hasOpenAIKey = false
+    func deleteAPIKey(for provider: AIProvider) async throws {
+        try await keychain.delete(provider.keychainKey)
+        providersWithKey.remove(provider)
     }
 
-    func validateAPIKey(_ key: String? = nil) async throws -> Bool {
-        let value: String
-        if let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            value = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let stored = try await keychain.load(.openaiAPIKey) {
-            value = stored
-        } else {
-            throw AppEnvironmentError.missingAPIKey
-        }
-
-        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/models")!)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(value)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 20
+    /// Checks the key with its provider, then saves it and switches to that provider.
+    func validateAndSaveAPIKey(_ key: String, for provider: AIProvider) async throws {
+        let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { throw AppEnvironmentError.missingAPIKey }
+        let request = provider.keyCheckRequest(key: value)
 
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -506,10 +521,7 @@ final class AppEnvironment {
         }
         switch http.statusCode {
         case 200:
-            if key != nil {
-                try await saveAPIKey(value)
-            }
-            return true
+            try await saveAPIKey(value, for: provider)
         case 401, 403:
             throw AppEnvironmentError.invalidAPIKey
         case 429:

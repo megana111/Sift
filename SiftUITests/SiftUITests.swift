@@ -98,6 +98,13 @@ final class SiftUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 8))
         settings.tap()
 
+        // The key field follows the chosen AI provider.
+        XCTAssertTrue(app.secureTextFields["Claude API key"].waitForExistence(timeout: 5))
+        app.buttons["OpenAI"].tap()
+        XCTAssertTrue(app.secureTextFields["OpenAI API key"].waitForExistence(timeout: 5))
+        app.buttons["Claude"].tap()
+        XCTAssertTrue(app.secureTextFields["Claude API key"].waitForExistence(timeout: 5))
+
         // Import comes right after where Search used to be, so reaching it means Search would have been seen.
         let importSetting = app.switches["Auto-check screenshots on launch"]
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))

@@ -18,8 +18,6 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var showExporter = false
 
-    private let models = ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"]
-
     var body: some View {
         @Bindable var settings = settings
 
@@ -78,15 +76,25 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func aiSection(_ settings: Bindable<SettingsStore>) -> some View {
+        let provider = settings.wrappedValue.aiProvider
+        let hasKey = environment.providersWithKey.contains(provider)
         Section("AI") {
-            SecureField("OpenAI API key", text: $apiKey)
+            Picker("Provider", selection: settings.aiProvider) {
+                ForEach(AIProvider.allCases) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(isValidating)
+            // A half-typed key must never go to the other provider.
+            .onChange(of: provider) { apiKey = "" }
+
+            SecureField(provider.keyFieldLabel, text: $apiKey)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .accessibilityLabel("OpenAI API key")
+                .accessibilityLabel(provider.keyFieldLabel)
 
             HStack {
                 Button("Validate key") {
-                    Task { await validateKey() }
+                    Task { await validateKey(for: provider) }
                 }
                 .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isValidating)
                 .accessibilityLabel("Validate API key")
@@ -95,10 +103,10 @@ struct SettingsView: View {
 
                 Spacer()
 
-                if environment.hasOpenAIKey {
+                if hasKey {
                     Button("Delete key", role: .destructive) {
                         Task {
-                            try? await environment.deleteAPIKey()
+                            try? await environment.deleteAPIKey(for: provider)
                             apiKey = ""
                             statusMessage = "API key removed."
                         }
@@ -107,16 +115,16 @@ struct SettingsView: View {
                 }
             }
 
-            Picker("Preferred model", selection: settings.preferredAIModel) {
-                ForEach(models, id: \.self) { Text($0).tag($0) }
+            Picker("Model", selection: provider == .claude ? settings.claudeModel : settings.preferredAIModel) {
+                ForEach(provider.models) { Text($0.name).tag($0.id) }
             }
 
             Toggle("Upload images to AI", isOn: settings.uploadImagesToAI)
             Toggle("OCR-only mode", isOn: settings.ocrOnlyMode)
 
-            Text(environment.hasOpenAIKey
-                 ? "An API key is saved in Keychain."
-                 : "No API key configured. OCR-only mode uses on-device text only.")
+            Text(hasKey
+                 ? "A \(provider.displayName) API key is saved in Keychain."
+                 : "No \(provider.displayName) API key saved, so Sift uses on-device OCR only.")
                 .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
         }
@@ -226,7 +234,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("OCR runs on your device. With an OpenAI API key and OCR-only mode off, the text and links from each import are sent to OpenAI, plus the image if “Upload images to AI” is on. In OCR-only mode, nothing is sent.")
+            Text(settings.aiProvider.privacyNote)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
 
@@ -264,11 +272,11 @@ struct SettingsView: View {
         }
     }
 
-    private func validateKey() async {
+    private func validateKey(for provider: AIProvider) async {
         isValidating = true
         defer { isValidating = false }
         do {
-            _ = try await environment.validateAPIKey(apiKey)
+            try await environment.validateAndSaveAPIKey(apiKey, for: provider)
             statusMessage = "API key validated and saved."
             apiKey = ""
             await environment.refreshKeyStatus()

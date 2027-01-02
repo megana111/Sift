@@ -2,6 +2,7 @@ import Foundation
 import Security
 
 nonisolated enum KeychainKey: String, Sendable {
+    case anthropicAPIKey
     case openaiAPIKey
     case searchAPIKey
 }

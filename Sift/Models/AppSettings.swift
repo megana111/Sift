@@ -9,6 +9,8 @@ final class SettingsStore {
     private let defaults: UserDefaults
     private enum Key {
         static let hasCompletedOnboarding = "sift.hasCompletedOnboarding"
+        static let aiProvider = "sift.aiProvider"
+        static let claudeModel = "sift.claudeModel"
         static let preferredAIModel = "sift.preferredAIModel"
         static let uploadImagesToAI = "sift.uploadImagesToAI"
         static let ocrOnlyMode = "sift.ocrOnlyMode"
@@ -26,6 +28,17 @@ final class SettingsStore {
         didSet { defaults.set(hasCompletedOnboarding, forKey: Key.hasCompletedOnboarding) }
     }
 
+    var aiProvider: AIProvider {
+        didSet { defaults.set(aiProvider.rawValue, forKey: Key.aiProvider) }
+    }
+
+    var hasChosenAIProvider: Bool { defaults.string(forKey: Key.aiProvider) != nil }
+
+    var claudeModel: String {
+        didSet { defaults.set(claudeModel, forKey: Key.claudeModel) }
+    }
+
+    /// The OpenAI model. Keeps its original name so saved choices still load.
     var preferredAIModel: String {
         didSet { defaults.set(preferredAIModel, forKey: Key.preferredAIModel) }
     }
@@ -77,6 +90,11 @@ final class SettingsStore {
         self.defaults = defaults
 
         self.hasCompletedOnboarding = defaults.bool(forKey: Key.hasCompletedOnboarding)
+        self.aiProvider = defaults.string(forKey: Key.aiProvider).flatMap(AIProvider.init) ?? .claude
+        // A model that is no longer offered falls back to the default.
+        let claudeModels = AIProvider.claude.models.map(\.id)
+        self.claudeModel = defaults.string(forKey: Key.claudeModel).flatMap { claudeModels.contains($0) ? $0 : nil }
+            ?? claudeModels[0]
         self.preferredAIModel = defaults.string(forKey: Key.preferredAIModel) ?? "gpt-4o-mini"
         self.uploadImagesToAI = defaults.object(forKey: Key.uploadImagesToAI) as? Bool ?? true
         self.ocrOnlyMode = defaults.bool(forKey: Key.ocrOnlyMode)
